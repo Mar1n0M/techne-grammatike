@@ -584,28 +584,52 @@ async function loadGrammar() {
                     section.appendChild(sectionHeading);
 
                     function appendTextBlock(headingText, bodyText, isEnglish = false) {
-                        const heading = document.createElement('h3');
-                        heading.textContent = headingText;
-                        Object.assign(heading.style, {
-                            margin: '16px 0 6px',
-                            color: '#5c4f42',
-                            fontSize: '15px',
-                            breakAfter: 'avoid',
-                            pageBreakAfter: 'avoid'
-                        });
-                        section.appendChild(heading);
+    const heading = document.createElement('h3');
+    heading.textContent = headingText;
 
-                        const body = document.createElement('div');
-                        body.textContent = bodyText;
-                        Object.assign(body.style, {
-                            margin: '0 0 12px',
-                            whiteSpace: 'pre-wrap',
-                            overflowWrap: 'break-word',
-                            color: isEnglish ? '#5c4f42' : '#2c241c',
-                            fontSize: isEnglish ? '14px' : '15px'
-                        });
-                        section.appendChild(body);
-                    }
+    Object.assign(heading.style, {
+        margin: '16px 0 6px',
+        color: '#5c4f42',
+        fontSize: '15px',
+        breakAfter: 'avoid',
+        pageBreakAfter: 'avoid',
+        breakInside: 'avoid',
+        pageBreakInside: 'avoid'
+    });
+
+    section.appendChild(heading);
+
+    // Divide the text into separate paragraphs instead of
+    // putting an entire section into one large block.
+    const paragraphs = String(bodyText || '')
+        .split(/\n\s*\n/)
+        .map(text => text.trim())
+        .filter(text => text.length > 0);
+
+    paragraphs.forEach(paragraphText => {
+        const paragraph = document.createElement('p');
+
+        paragraph.textContent = paragraphText;
+
+        Object.assign(paragraph.style, {
+            margin: '0 0 12px',
+            whiteSpace: 'pre-wrap',
+            overflowWrap: 'break-word',
+            color: isEnglish ? '#5c4f42' : '#2c241c',
+            fontSize: isEnglish ? '14px' : '15px',
+
+            // Keep each paragraph together when changing pages.
+            breakInside: 'avoid',
+            pageBreakInside: 'avoid',
+
+            // Avoid leaving isolated lines at page boundaries.
+            widows: '3',
+            orphans: '3'
+        });
+
+        section.appendChild(paragraph);
+    });
+}
 
                     if (mode !== 'english') {
                         appendTextBlock(sectionData.greekHead, sectionData.greek, false);
@@ -664,7 +688,10 @@ async function loadGrammar() {
                             format: 'a4',
                             orientation: 'portrait'
                         },
-                        pagebreak: { mode: ['css', 'legacy'] }
+                        pagebreak: {
+    mode: ['css', 'legacy'],
+    avoid: ['p', 'h2', 'h3']
+}
                     };
 
                     await window.html2pdf().set(options).from(pdfRoot).save();
