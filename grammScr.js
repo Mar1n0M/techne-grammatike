@@ -127,7 +127,6 @@ async function loadGrammar() {
             const content = document.getElementById('grammar-container');
             let currentMatchIndex = -1;
             let matches = [];
-
             function clearHighlights() {
                 content.querySelectorAll('mark').forEach(mark => {
                     const parent = mark.parentNode;
@@ -135,32 +134,22 @@ async function loadGrammar() {
                     parent.normalize();
                 });
             }
-
-            // Normalize text for searching while retaining a map back to the original
-            // UTF-16 character positions, so highlighted text keeps its Greek accents.
             function normalizeWithMap(value, ignoreAccents) {
                 let normalized = '';
                 const originalStarts = [];
                 const originalEnds = [];
                 let sourceOffset = 0;
-
                 for (const character of value) {
                     const originalStart = sourceOffset;
                     sourceOffset += character.length;
-
                     let piece = character.normalize('NFD').toLocaleLowerCase();
                     if (ignoreAccents) {
                         piece = piece.replace(/\p{M}/gu, '');
                     }
-                    // Treat Greek final sigma and ordinary sigma as equivalent in search.
                     piece = piece.replace(/ς/g, 'σ');
-
-                    // When a decomposed accent is removed, extend the preceding
-                    // character's mapped range so the whole grapheme is highlighted.
                     if (!piece && ignoreAccents && originalEnds.length > 0) {
                         originalEnds[originalEnds.length - 1] = sourceOffset;
                     }
-
                     for (const normalizedCharacter of piece) {
                         normalized += normalizedCharacter;
                         for (let i = 0; i < normalizedCharacter.length; i++) {
@@ -171,18 +160,14 @@ async function loadGrammar() {
                 }
                 return { text: normalized, starts: originalStarts, ends: originalEnds };
             }
-
             function highlightText(query) {
                 clearHighlights();
                 matches = [];
                 currentMatchIndex = -1;
-
                 if (!query.trim()) return;
-
                 const ignoreAccents = accentMode.value === 'insensitive';
                 const normalizedQuery = normalizeWithMap(query, ignoreAccents).text;
                 if (!normalizedQuery) return;
-
                 const escaped = normalizedQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
                 const searchRegex = new RegExp(escaped, 'g');
                 const walker = document.createTreeWalker(
@@ -202,61 +187,50 @@ async function loadGrammar() {
                         }
                     }
                 );
-
                 const nodesToProcess = [];
                 let node;
                 while ((node = walker.nextNode())) {
                     nodesToProcess.push(node);
                 }
-
                 nodesToProcess.forEach(textNode => {
                     const originalText = textNode.textContent;
                     const mapped = normalizeWithMap(originalText, ignoreAccents);
                     if (!mapped.text) return;
-
                     const fragment = document.createDocumentFragment();
                     let lastOriginalIndex = 0;
                     searchRegex.lastIndex = 0;
                     let match;
-
                     while ((match = searchRegex.exec(mapped.text)) !== null) {
                         const normalizedStart = match.index;
                         const normalizedEnd = searchRegex.lastIndex - 1;
                         const originalStart = mapped.starts[normalizedStart];
                         const originalEnd = mapped.ends[normalizedEnd];
-
                         if (originalStart === undefined || originalEnd === undefined || originalStart < lastOriginalIndex) {
                             continue;
                         }
-
                         if (originalStart > lastOriginalIndex) {
                             fragment.appendChild(document.createTextNode(
                                 originalText.slice(lastOriginalIndex, originalStart)
                             ));
                         }
-
                         const mark = document.createElement('mark');
                         mark.textContent = originalText.slice(originalStart, originalEnd);
                         fragment.appendChild(mark);
                         lastOriginalIndex = originalEnd;
                     }
-
                     if (lastOriginalIndex === 0) return;
                     if (lastOriginalIndex < originalText.length) {
                         fragment.appendChild(document.createTextNode(originalText.slice(lastOriginalIndex)));
                     }
                     textNode.parentNode.replaceChild(fragment, textNode);
                 });
-
                 matches = Array.from(content.querySelectorAll('mark'));
             }
-
             function goToNextMatch() {
                 if (matches.length === 0) return;
                 currentMatchIndex = (currentMatchIndex + 1) % matches.length;
                 matches[currentMatchIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
-
             input.addEventListener('input', () => highlightText(input.value));
             accentMode.addEventListener('change', () => highlightText(input.value));
             input.addEventListener('keydown', event => {
@@ -307,14 +281,10 @@ async function loadGrammar() {
         function savePosition() {
             const scrollY = window.scrollY;
             const englishVisible = document.body.classList.contains('english-on');
-
-            // Do not recreate a resume record for a page that is still at its
-            // untouched first-entry state after the reader chose not to resume.
             if (scrollY <= 100 && !englishVisible) {
                 localStorage.removeItem(STORAGE_KEY);
                 return;
             }
-
             const data = {
                 scrollY: scrollY,
                 englishVisible: englishVisible,
@@ -324,7 +294,6 @@ async function loadGrammar() {
         }
         function clearPreviousReadingState() {
             localStorage.removeItem(STORAGE_KEY);
-            // Remove the legacy key used by the previous version as well.
             localStorage.removeItem('grammar-english-visible');
             englishToggle.checked = false;
             setEnglish(false);
@@ -334,19 +303,14 @@ async function loadGrammar() {
                 history.replaceState(null, '', window.location.pathname + window.location.search);
             }
         }
-
         const saved = localStorage.getItem(STORAGE_KEY);
         let resumedPreviousSession = false;
-
-        // English visibility is restored only as part of an accepted reading session.
-        // A first visit, an expired record, or declining the prompt starts from defaults.
         localStorage.removeItem('grammar-english-visible');
         if (saved) {
             try {
                 const data = JSON.parse(saved);
                 const isRecent = data && Number.isFinite(data.timestamp) &&
                     Date.now() - data.timestamp < 30 * 24 * 60 * 60 * 1000;
-
                 if (isRecent) {
                     const wantsToResume = confirm('Continue where you left off?');
                     if (wantsToResume) {
@@ -366,7 +330,6 @@ async function loadGrammar() {
                 localStorage.removeItem(STORAGE_KEY);
             }
         }
-
         if (!resumedPreviousSession) {
             goToSectionFromHash();
         }
@@ -495,38 +458,13 @@ async function loadGrammar() {
                 if (typeof window.html2pdf !== 'function') {
                     throw new Error('The PDF library did not load. Check your internet connection and reload the page.');
                 }
-
-                /* ------------------------------------------------------------------
-                   Work out the printable area of the page first.
-
-                   html2pdf measures everything in CSS pixels, drops the source
-                   element into a fixed-size capture container (the page's inner
-                   width) and only afterwards scales that canvas down to the paper
-                   width. If the exported element is wider than that container, or
-                   if it is centred with automatic margins, the container's
-                   overflow clipping shifts the content sideways and text is cut
-                   off on the left edge of the resulting PDF.
-
-                   Sizing the export root explicitly to the printable width - and
-                   keeping every margin at zero so nothing can move it sideways -
-                   guarantees the whole column lands inside the page.
-
-                   The element also has to stay in the normal document flow at a
-                   real, on-screen position: html2pdf.js moves the source element
-                   into its own rendering container before calling html2canvas, so
-                   any inline `position:absolute; left:-10000px` travels with it
-                   and places the content outside the captured area.
-                ------------------------------------------------------------------ */
                 const PAGE_WIDTH_MM = 210;
                 const PAGE_HEIGHT_MM = 297;
                 const PAGE_MARGIN_MM = 14;
                 const MM_TO_PX = 96 / 25.4;
-                // A4 printable width in CSS px, minus a couple of pixels of
-                // rounding headroom so the right edge is never clipped either.
                 const printableWidthPx = Math.floor(
                     (PAGE_WIDTH_MM - PAGE_MARGIN_MM * 2) * MM_TO_PX
                 ) - 4;
-
                 const pdfRoot = document.createElement('article');
                 pdfRoot.className = 'pdf-export-document';
                 Object.assign(pdfRoot.style, {
@@ -549,7 +487,6 @@ async function loadGrammar() {
                     transform: 'none',
                     float: 'none'
                 });
-
                 const title = document.createElement('h1');
                 title.textContent = 'GRAMMATICAL TECHNE';
                 Object.assign(title.style, {
@@ -560,7 +497,6 @@ async function loadGrammar() {
                     color: '#6b3a28'
                 });
                 pdfRoot.appendChild(title);
-
                 sections.forEach(sectionData => {
                     const section = document.createElement('section');
                     section.className = 'pdf-section';
@@ -569,7 +505,6 @@ async function loadGrammar() {
                         breakInside: 'auto',
                         pageBreakInside: 'auto'
                     });
-
                     const sectionHeading = document.createElement('h2');
                     sectionHeading.textContent = `§ ${sectionData.n}`;
                     Object.assign(sectionHeading.style, {
@@ -582,55 +517,40 @@ async function loadGrammar() {
                         pageBreakAfter: 'avoid'
                     });
                     section.appendChild(sectionHeading);
-
                     function appendTextBlock(headingText, bodyText, isEnglish = false) {
-    const heading = document.createElement('h3');
-    heading.textContent = headingText;
-
-    Object.assign(heading.style, {
-        margin: '16px 0 6px',
-        color: '#5c4f42',
-        fontSize: '15px',
-        breakAfter: 'avoid',
-        pageBreakAfter: 'avoid',
-        breakInside: 'avoid',
-        pageBreakInside: 'avoid'
-    });
-
-    section.appendChild(heading);
-
-    // Divide the text into separate paragraphs instead of
-    // putting an entire section into one large block.
-    const paragraphs = String(bodyText || '')
-        .split(/\n\s*\n/)
-        .map(text => text.trim())
-        .filter(text => text.length > 0);
-
-    paragraphs.forEach(paragraphText => {
-        const paragraph = document.createElement('p');
-
-        paragraph.textContent = paragraphText;
-
-        Object.assign(paragraph.style, {
-            margin: '0 0 12px',
-            whiteSpace: 'pre-wrap',
-            overflowWrap: 'break-word',
-            color: isEnglish ? '#5c4f42' : '#2c241c',
-            fontSize: isEnglish ? '14px' : '15px',
-
-            // Keep each paragraph together when changing pages.
-            breakInside: 'avoid',
-            pageBreakInside: 'avoid',
-
-            // Avoid leaving isolated lines at page boundaries.
-            widows: '3',
-            orphans: '3'
-        });
-
-        section.appendChild(paragraph);
-    });
-}
-
+                    const heading = document.createElement('h3');
+                    heading.textContent = headingText;
+                    Object.assign(heading.style, {
+                        margin: '16px 0 6px',
+                        color: '#5c4f42',
+                        fontSize: '15px',
+                        breakAfter: 'avoid',
+                        pageBreakAfter: 'avoid',
+                        breakInside: 'avoid',
+                        pageBreakInside: 'avoid'
+                    });
+                    section.appendChild(heading);
+                    const paragraphs = String(bodyText || '')
+                        .split(/\n\s*\n/)
+                        .map(text => text.trim())
+                        .filter(text => text.length > 0);
+                    paragraphs.forEach(paragraphText => {
+                        const paragraph = document.createElement('p');
+                        paragraph.textContent = paragraphText;
+                        Object.assign(paragraph.style, {
+                            margin: '0 0 12px',
+                            whiteSpace: 'pre-wrap',
+                            overflowWrap: 'break-word',
+                            color: isEnglish ? '#5c4f42' : '#2c241c',
+                            fontSize: isEnglish ? '14px' : '15px',
+                            breakInside: 'avoid',
+                            pageBreakInside: 'avoid',
+                            widows: '3',
+                            orphans: '3'
+                        });
+                        section.appendChild(paragraph);
+                    });
+                }
                     if (mode !== 'english') {
                         appendTextBlock(sectionData.greekHead, sectionData.greek, false);
                     }
@@ -639,16 +559,12 @@ async function loadGrammar() {
                     }
                     pdfRoot.appendChild(section);
                 });
-
                 document.body.appendChild(pdfRoot);
-                // Force a synchronous layout so html2pdf clones a fully laid-out tree.
                 void pdfRoot.getBoundingClientRect();
-
                 try {
                     if (document.fonts && document.fonts.ready) {
                         await document.fonts.ready;
                     }
-
                     const options = {
                         margin: [PAGE_MARGIN_MM, PAGE_MARGIN_MM, PAGE_MARGIN_MM, PAGE_MARGIN_MM],
                         filename: `grammatical-techne-${mode}.pdf`,
@@ -662,10 +578,6 @@ async function loadGrammar() {
                             scrollY: 0,
                             windowWidth: Math.max(printableWidthPx + 80, window.innerWidth || 1024),
                             windowHeight: Math.max(800, window.innerHeight || 800),
-                            // Belt-and-braces: whatever html2pdf does with the clone,
-                            // pin the export root to the top-left of the capture area
-                            // and lock its width so it cannot be pushed sideways or
-                            // clipped by the capture container.
                             onclone: clonedDoc => {
                                 const root = clonedDoc.querySelector('.pdf-export-document');
                                 if (root) {
@@ -689,11 +601,10 @@ async function loadGrammar() {
                             orientation: 'portrait'
                         },
                         pagebreak: {
-    mode: ['css', 'legacy'],
-    avoid: ['p', 'h2', 'h3']
-}
+                            mode: ['css', 'legacy'],
+                            avoid: ['p', 'h2', 'h3']
+                        }
                     };
-
                     await window.html2pdf().set(options).from(pdfRoot).save();
                 } finally {
                     pdfRoot.remove();
